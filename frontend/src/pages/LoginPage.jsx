@@ -9,7 +9,7 @@ import {
   IconVideo,
 } from '../components/Icons';
 import { useAuth } from '../context/AuthContext';
-import { apiRequest } from '../utils/api';
+import { apiRequest, getDefaultRouteForRole } from '../utils/api';
 
 export default function LoginPage() {
   const { token, role, login } = useAuth();
@@ -31,7 +31,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (token) {
-      navigate(role === 'doctor' ? '/doctor' : '/book', { replace: true });
+      navigate(getDefaultRouteForRole(role), { replace: true });
     }
   }, [token, role, navigate]);
 
@@ -107,7 +107,7 @@ export default function LoginPage() {
         });
 
         login(data.user, data.token);
-        navigate(data.user?.role === 'doctor' ? '/doctor' : '/book', {
+        navigate(getDefaultRouteForRole(data.user?.role), {
           replace: true,
         });
       }

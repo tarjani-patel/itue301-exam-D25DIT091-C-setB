@@ -21,6 +21,13 @@ export const APPOINTMENT_STATUSES = [
   'cancelled',
 ];
 
+export function getDefaultRouteForRole(role) {
+  if (role === 'admin') return '/admin';
+  if (role === 'doctor') return '/doctor';
+  if (role === 'patient') return '/book';
+  return '/';
+}
+
 export class ApiClientError extends Error {
   constructor(status, message, errors = []) {
     super(message);

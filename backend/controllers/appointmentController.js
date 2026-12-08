@@ -96,6 +96,41 @@ const getMyAppointments = async (req, res, next) => {
 };
 
 /**
+ * GET /api/v1/appointments/doctor
+ * Doctor role required. Returns appointments belonging strictly to the authenticated doctor's profile.
+ */
+const getDoctorAppointments = async (req, res, next) => {
+  try {
+    const doctor = await Doctor.findOne({ userId: req.user.id });
+    if (!doctor) {
+      return next(
+        new ApiError(
+          404,
+          'No doctor profile is linked to the authenticated doctor account'
+        )
+      );
+    }
+
+    const appointments = await Appointment.find({ doctorId: doctor._id })
+      .sort({ date: 1, timeSlot: 1 })
+      .populate('patientId', 'name email phone');
+
+    return res.status(200).json({
+      success: true,
+      count: appointments.length,
+      doctor: {
+        id: doctor._id,
+        name: doctor.name,
+        specialization: doctor.specialization,
+      },
+      appointments,
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
  * PATCH /api/v1/appointments/:id/cancel
  * Patient role required. Allows owner to cancel a 'booked' appointment.
  */
@@ -163,6 +198,16 @@ const updateAppointmentStatus = async (req, res, next) => {
       return next(new ApiError(404, 'Appointment not found'));
     }
 
+    const doctor = await Doctor.findOne({ userId: req.user.id });
+    if (doctor && appointment.doctorId.toString() !== doctor._id.toString()) {
+      return next(
+        new ApiError(
+          403,
+          'You are not authorized to update appointments for another doctor'
+        )
+      );
+    }
+
     const expectedNextStatus = ALLOWED_STATUS_TRANSITIONS[appointment.status];
     if (!expectedNextStatus || nextStatus !== expectedNextStatus) {
       return next(
@@ -189,6 +234,7 @@ const updateAppointmentStatus = async (req, res, next) => {
 module.exports = {
   createAppointment,
   getMyAppointments,
+  getDoctorAppointments,
   cancelAppointment,
   updateAppointmentStatus,
 };

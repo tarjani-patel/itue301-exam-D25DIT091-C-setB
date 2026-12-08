@@ -1,15 +1,6 @@
 import { useState } from 'react';
-
-function formatDateDDMMYYYY(dateInput) {
-  if (!dateInput) return '-';
-  const parsed = new Date(dateInput);
-  if (Number.isNaN(parsed.getTime())) return '-';
-
-  const day = String(parsed.getUTCDate()).padStart(2, '0');
-  const month = String(parsed.getUTCMonth() + 1).padStart(2, '0');
-  const year = parsed.getUTCFullYear();
-  return `${day}/${month}/${year}`;
-}
+import { formatDateDDMMYYYY } from '../utils/formatters';
+import StatusBadge from './StatusBadge';
 
 export default function AppointmentCard({
   appointmentNo,
@@ -24,7 +15,6 @@ export default function AppointmentCard({
   cancelling = false,
 }) {
   const [confirmingCancel, setConfirmingCancel] = useState(false);
-  const statusClass = `badge status-${status}`;
 
   const handleConfirmCancel = () => {
     setConfirmingCancel(false);
@@ -46,7 +36,7 @@ export default function AppointmentCard({
 
         <div className="appointment-badges">
           {visitType === 'video' && <span className="video-tag">VIDEO</span>}
-          <span className={statusClass}>{status}</span>
+          <StatusBadge status={status} />
         </div>
       </div>
 

@@ -1,16 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import AppointmentCard from '../components/AppointmentCard';
 import {
-  IconCalendar,
+  IconCheckCircle,
   IconClipboard,
   IconClock,
+  IconRefresh,
 } from '../components/Icons';
+import KpiCard from '../components/KpiCard';
 import { useAuth } from '../context/AuthContext';
+import { useDashboard } from '../context/DashboardContext';
 import { APPOINTMENT_STATUSES, apiRequest } from '../utils/api';
 
 export default function MyAppointmentsPage() {
   const { token, logout } = useAuth();
+  const { searchQuery, setNotifications } = useDashboard();
   const navigate = useNavigate();
 
   const [appointments, setAppointments] = useState([]);
@@ -22,34 +26,40 @@ export default function MyAppointmentsPage() {
   const [statusFilter, setStatusFilter] = useState('All');
   const [visitTypeFilter, setVisitTypeFilter] = useState('All');
 
-  useEffect(() => {
-    let active = true;
-
-    async function fetchMyAppointments() {
-      setLoading(true);
-      setError('');
-      try {
-        const data = await apiRequest('/api/v1/appointments/my', { token });
-        if (!active) return;
-        setAppointments(data.appointments || []);
-      } catch (err) {
-        if (!active) return;
-        if (err.status === 401) {
-          logout();
-          navigate('/', { replace: true });
-          return;
-        }
-        setError(err.message || 'Failed to load appointments.');
-      } finally {
-        if (active) setLoading(false);
+  const fetchMyAppointments = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const data = await apiRequest('/api/v1/appointments/my', { token });
+      const list = data.appointments || [];
+      setAppointments(list);
+      const bookedCount = list.filter((a) => a.status === 'booked').length;
+      setNotifications(
+        bookedCount > 0
+          ? [
+              {
+                id: 'my-booked',
+                title: `${bookedCount} upcoming booked visit(s)`,
+                detail: 'Check slot time and visit mode.',
+              },
+            ]
+          : []
+      );
+    } catch (err) {
+      if (err.status === 401) {
+        logout();
+        navigate('/', { replace: true });
+        return;
       }
+      setError(err.message || 'Failed to load appointments.');
+    } finally {
+      setLoading(false);
     }
+  }, [token, logout, navigate, setNotifications]);
 
+  useEffect(() => {
     fetchMyAppointments();
-    return () => {
-      active = false;
-    };
-  }, [token, logout, navigate]);
+  }, [fetchMyAppointments]);
 
   const handleCancel = async (appointmentId) => {
     setError('');
@@ -87,12 +97,20 @@ export default function MyAppointmentsPage() {
     }
   };
 
+  const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredAppointments = appointments.filter((appt) => {
     const matchesStatus =
       statusFilter === 'All' || appt.status === statusFilter;
     const matchesVisitType =
       visitTypeFilter === 'All' || appt.visitType === visitTypeFilter;
-    return matchesStatus && matchesVisitType;
+    const matchesQuery =
+      !normalizedQuery ||
+      (appt.appointmentNo || '').toLowerCase().includes(normalizedQuery) ||
+      (appt.doctorId?.name || '').toLowerCase().includes(normalizedQuery) ||
+      (appt.doctorId?.specialization || '')
+        .toLowerCase()
+        .includes(normalizedQuery);
+    return matchesStatus && matchesVisitType && matchesQuery;
   });
 
   const activeCount = appointments.filter((appt) =>
@@ -104,7 +122,7 @@ export default function MyAppointmentsPage() {
 
   return (
     <section>
-      <div className="dashboard-header-row">
+      <div className="page-top-bar">
         <div className="page-header">
           <h1>My Appointments</h1>
           <p className="page-subtitle">
@@ -112,45 +130,46 @@ export default function MyAppointmentsPage() {
             manage bookings.
           </p>
         </div>
-        <Link to="/book" className="btn btn-teal">
-          + Book Appointment
-        </Link>
+
+        <div className="page-top-actions">
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={fetchMyAppointments}
+            disabled={loading}
+          >
+            <IconRefresh size={15} />
+            <span>Refresh</span>
+          </button>
+          <Link to="/book" className="btn btn-teal">
+            + Book Appointment
+          </Link>
+        </div>
       </div>
 
       {!loading && appointments.length > 0 && (
-        <div className="stats-row">
-          <div className="stat-card">
-            <div className="stat-content">
-              <span className="stat-label">Total Bookings</span>
-              <strong className="stat-value">{appointments.length}</strong>
-              <span className="stat-sub">All recorded visits</span>
-            </div>
-            <div className="stat-icon-box">
-              <IconClipboard size={19} />
-            </div>
-          </div>
-
-          <div className="stat-card">
-            <div className="stat-content">
-              <span className="stat-label">Active Visits</span>
-              <strong className="stat-value stat-teal">{activeCount}</strong>
-              <span className="stat-sub">Booked or in progress</span>
-            </div>
-            <div className="stat-icon-box">
-              <IconClock size={19} />
-            </div>
-          </div>
-
-          <div className="stat-card">
-            <div className="stat-content">
-              <span className="stat-label">Completed</span>
-              <strong className="stat-value">{completedCount}</strong>
-              <span className="stat-sub">Finished consultations</span>
-            </div>
-            <div className="stat-icon-box">
-              <IconCalendar size={19} />
-            </div>
-          </div>
+        <div className="kpi-grid-3">
+          <KpiCard
+            label="Total Bookings"
+            value={appointments.length}
+            supportingText="All recorded visits"
+            icon={<IconClipboard size={20} />}
+            tone="navy"
+          />
+          <KpiCard
+            label="Active Visits"
+            value={activeCount}
+            supportingText="Booked or in progress"
+            icon={<IconClock size={20} />}
+            tone="teal"
+          />
+          <KpiCard
+            label="Completed"
+            value={completedCount}
+            supportingText="Finished consultations"
+            icon={<IconCheckCircle size={20} />}
+            tone="green"
+          />
         </div>
       )}
 
@@ -234,7 +253,7 @@ export default function MyAppointmentsPage() {
       ) : filteredAppointments.length === 0 ? (
         <div className="state-box">
           <p className="state-title">No matching appointments</p>
-          <p>Try adjusting your status or visit-type filters.</p>
+          <p>Try adjusting your status, visit-type, or search query.</p>
         </div>
       ) : (
         <div className="appointments-grid">

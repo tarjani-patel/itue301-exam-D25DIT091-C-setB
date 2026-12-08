@@ -1,19 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   IconBuilding,
   IconClock,
+  IconRefresh,
   IconStethoscope,
   IconVideo,
 } from '../components/Icons';
+import KpiCard from '../components/KpiCard';
+import StatusBadge from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
+import { useDashboard } from '../context/DashboardContext';
 import { ALLOWED_TIME_SLOTS, apiRequest } from '../utils/api';
-
-function formatDisplayDate(isoDate) {
-  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || '-';
-  const [year, month, day] = isoDate.split('-');
-  return `${day}/${month}/${year}`;
-}
+import { formatDateDDMMYYYY } from '../utils/formatters';
 
 function getTodayLocalISO() {
   const now = new Date();
@@ -25,6 +24,7 @@ function getTodayLocalISO() {
 
 export default function BookAppointmentPage() {
   const { user, token, logout } = useAuth();
+  const { searchQuery, setNotifications } = useDashboard();
   const navigate = useNavigate();
 
   const [doctors, setDoctors] = useState([]);
@@ -42,39 +42,39 @@ export default function BookAppointmentPage() {
   const [validationErrors, setValidationErrors] = useState([]);
   const [bookedAppointment, setBookedAppointment] = useState(null);
 
-  useEffect(() => {
-    let active = true;
-
-    async function loadDoctors() {
-      setLoadingDoctors(true);
-      setDoctorsError('');
-      try {
-        const data = await apiRequest('/api/v1/doctors');
-        if (!active) return;
-        const list = data.doctors || [];
-        setDoctors(list);
-        const firstAvailable = list.find((doc) => doc.isAvailable);
-        if (firstAvailable) {
-          setDoctorId(firstAvailable._id);
-        } else if (list.length > 0) {
-          setDoctorId(list[0]._id);
-        }
-      } catch (err) {
-        if (!active) return;
-        setDoctorsError(err.message || 'Failed to load doctors.');
-      } finally {
-        if (active) setLoadingDoctors(false);
+  const loadDoctors = useCallback(async () => {
+    setLoadingDoctors(true);
+    setDoctorsError('');
+    try {
+      const data = await apiRequest('/api/v1/doctors');
+      const list = data.doctors || [];
+      setDoctors(list);
+      const firstAvailable = list.find((doc) => doc.isAvailable);
+      if (firstAvailable) {
+        setDoctorId((prev) => prev || firstAvailable._id);
+      } else if (list.length > 0) {
+        setDoctorId((prev) => prev || list[0]._id);
       }
+      const availCount = list.filter((d) => d.isAvailable).length;
+      setNotifications([
+        {
+          id: 'pat-avail',
+          title: `${availCount} specialist(s) available today`,
+          detail: 'Select a slot between 09:00 and 12:30.',
+        },
+      ]);
+    } catch (err) {
+      setDoctorsError(err.message || 'Failed to load doctors.');
+    } finally {
+      setLoadingDoctors(false);
     }
+  }, [setNotifications]);
 
+  useEffect(() => {
     loadDoctors();
-    return () => {
-      active = false;
-    };
-  }, []);
+  }, [loadDoctors]);
 
   const selectedDoctor = doctors.find((doc) => doc._id === doctorId) || null;
-
   const isSelectedDoctorUnavailable =
     selectedDoctor && !selectedDoctor.isAvailable;
 
@@ -149,64 +149,70 @@ export default function BookAppointmentPage() {
     ...Array.from(new Set(doctors.map((doc) => doc.specialization))),
   ];
 
-  const visibleDoctors =
-    specializationFilter === 'All'
-      ? doctors
-      : doctors.filter((doc) => doc.specialization === specializationFilter);
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const visibleDoctors = doctors.filter((doc) => {
+    const matchesSpec =
+      specializationFilter === 'All' ||
+      doc.specialization === specializationFilter;
+    const matchesQuery =
+      !normalizedQuery ||
+      doc.name.toLowerCase().includes(normalizedQuery) ||
+      doc.specialization.toLowerCase().includes(normalizedQuery);
+    return matchesSpec && matchesQuery;
+  });
 
   const availableDoctorsCount = doctors.filter((d) => d.isAvailable).length;
 
   return (
     <section>
-      <div className="dashboard-header-row">
+      <div className="page-top-bar">
         <div className="page-header">
-          <h1>Patient Dashboard &amp; Booking</h1>
+          <h1>Book an Appointment</h1>
           <p className="page-subtitle">
-            {user?.name ? `Welcome back, ${user.name}. ` : ''}Browse
-            specialists and schedule your consultation.
+            {user?.name ? `Welcome back, ${user.name}. ` : ''}Select a
+            specialist, preferred date, and clinic time slot.
           </p>
         </div>
-        <Link to="/my-appointments" className="btn btn-primary">
-          My Appointments →
-        </Link>
+
+        <div className="page-top-actions">
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={loadDoctors}
+            disabled={loadingDoctors}
+          >
+            <IconRefresh size={15} />
+            <span>Refresh</span>
+          </button>
+          <Link to="/my-appointments" className="btn btn-primary">
+            My Appointments →
+          </Link>
+        </div>
       </div>
 
       {!loadingDoctors && !doctorsError && (
-        <div className="stats-row">
-          <div className="stat-card">
-            <div className="stat-content">
-              <span className="stat-label">Available Specialists</span>
-              <strong className="stat-value stat-teal">
-                {availableDoctorsCount} / {doctors.length}
-              </strong>
-              <span className="stat-sub">Ready for consultation</span>
-            </div>
-            <div className="stat-icon-box">
-              <IconStethoscope size={19} />
-            </div>
-          </div>
-
-          <div className="stat-card">
-            <div className="stat-content">
-              <span className="stat-label">Clinic Hours</span>
-              <strong className="stat-value">09:00 – 12:30</strong>
-              <span className="stat-sub">8 daily 30-min slots</span>
-            </div>
-            <div className="stat-icon-box">
-              <IconClock size={19} />
-            </div>
-          </div>
-
-          <div className="stat-card">
-            <div className="stat-content">
-              <span className="stat-label">Video Consultation</span>
-              <strong className="stat-value">20% Discount</strong>
-              <span className="stat-sub">Calculated automatically</span>
-            </div>
-            <div className="stat-icon-box">
-              <IconVideo size={19} />
-            </div>
-          </div>
+        <div className="kpi-grid-3">
+          <KpiCard
+            label="Available Specialists"
+            value={`${availableDoctorsCount} / ${doctors.length}`}
+            supportingText="Open for consultation"
+            icon={<IconStethoscope size={20} />}
+            tone="teal"
+          />
+          <KpiCard
+            label="Clinic Hours"
+            value="09:00 – 12:30"
+            supportingText="8 daily 30-min slots"
+            icon={<IconClock size={20} />}
+            tone="navy"
+          />
+          <KpiCard
+            label="Video Consultation"
+            value="20% Off"
+            supportingText="Calculated automatically"
+            icon={<IconVideo size={20} />}
+            tone="green"
+          />
         </div>
       )}
 
@@ -216,8 +222,17 @@ export default function BookAppointmentPage() {
           <p>Loading clinic doctors...</p>
         </div>
       ) : doctorsError ? (
-        <div className="alert alert-error" role="alert">
-          {doctorsError}
+        <div className="state-box">
+          <div className="alert alert-error" role="alert">
+            {doctorsError}
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={loadDoctors}
+          >
+            Retry
+          </button>
         </div>
       ) : doctors.length === 0 ? (
         <div className="state-box">
@@ -226,7 +241,7 @@ export default function BookAppointmentPage() {
       ) : (
         <>
           <div className="section-heading-row">
-            <h2 className="section-title">1. Doctor Directory</h2>
+            <h2 className="section-title">1. Select Specialist</h2>
             <div
               className="spec-pills"
               role="group"
@@ -258,7 +273,7 @@ export default function BookAppointmentPage() {
                     setDoctorId(doc._id);
                     setSubmitError('');
                   }}
-                  className={`doctor-mini-card doctor-select-card ${
+                  className={`doctor-select-card ${
                     isSelected ? 'selected' : ''
                   } ${doc.isAvailable ? '' : 'unavailable'}`}
                   aria-pressed={isSelected}
@@ -274,15 +289,9 @@ export default function BookAppointmentPage() {
                     <span className="doctor-fee-text">
                       ₹{doc.consultationFee}
                     </span>
-                    <span
-                      className={`badge ${
-                        doc.isAvailable
-                          ? 'status-completed'
-                          : 'status-cancelled'
-                      }`}
-                    >
-                      {doc.isAvailable ? 'Available' : 'Unavailable'}
-                    </span>
+                    <StatusBadge
+                      status={doc.isAvailable ? 'available' : 'unavailable'}
+                    />
                   </div>
                 </button>
               );
@@ -291,7 +300,7 @@ export default function BookAppointmentPage() {
 
           <div className="booking-layout">
             <div className="card">
-              <h2 className="section-title">2. Appointment Details</h2>
+              <h2 className="section-title">2. Schedule &amp; Visit Details</h2>
 
               {bookedAppointment && (
                 <div className="alert alert-success" role="status">
@@ -301,7 +310,7 @@ export default function BookAppointmentPage() {
                   </div>
                   <div className="confirmation-meta">
                     Slot: {bookedAppointment.timeSlot} | Mode:{' '}
-                    {bookedAppointment.visitType} | Fee Paid: ₹
+                    {bookedAppointment.visitType} | Payable Fee: ₹
                     {bookedAppointment.fee}
                   </div>
                   <div style={{ marginTop: '0.5rem' }}>
@@ -327,8 +336,8 @@ export default function BookAppointmentPage() {
 
               {isSelectedDoctorUnavailable && (
                 <div className="alert alert-info">
-                  <strong>{selectedDoctor.name}</strong> is marked unavailable.
-                  Select an available doctor above to confirm a booking.
+                  <strong>{selectedDoctor.name}</strong> is currently
+                  unavailable. Please select an available doctor above.
                 </div>
               )}
 
@@ -445,25 +454,21 @@ export default function BookAppointmentPage() {
                     <strong>{selectedDoctor.name}</strong>
                   </div>
                   <div className="fee-row">
-                    <span>Specialization</span>
+                    <span>Specialty</span>
                     <span>{selectedDoctor.specialization}</span>
                   </div>
                   <div className="fee-row">
                     <span>Availability</span>
-                    <span
-                      className={`badge ${
-                        selectedDoctor.isAvailable
-                          ? 'status-completed'
-                          : 'status-cancelled'
-                      }`}
-                    >
-                      {selectedDoctor.isAvailable ? 'Available' : 'Unavailable'}
-                    </span>
+                    <StatusBadge
+                      status={
+                        selectedDoctor.isAvailable ? 'available' : 'unavailable'
+                      }
+                    />
                   </div>
                   <div className="fee-row">
                     <span>Date &amp; Slot</span>
-                    <span>
-                      {formatDisplayDate(date)} · {timeSlot}
+                    <span className="tabular-cell">
+                      {formatDateDDMMYYYY(date)} · {timeSlot}
                     </span>
                   </div>
                   <div className="fee-row">
@@ -474,17 +479,19 @@ export default function BookAppointmentPage() {
                   </div>
                   <div className="fee-row">
                     <span>Consultation Fee</span>
-                    <span>₹{selectedDoctor.consultationFee}</span>
+                    <span className="tabular-cell">
+                      ₹{selectedDoctor.consultationFee}
+                    </span>
                   </div>
                   {videoSavings > 0 && (
                     <div className="fee-row fee-discount">
                       <span>Video Discount (20%)</span>
-                      <span>-₹{videoSavings}</span>
+                      <span className="tabular-cell">-₹{videoSavings}</span>
                     </div>
                   )}
                   <div className="fee-row fee-total">
                     <span>Payable Fee</span>
-                    <span>₹{payableFee}</span>
+                    <span className="tabular-cell">₹{payableFee}</span>
                   </div>
                 </>
               ) : (

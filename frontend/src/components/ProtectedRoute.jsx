@@ -1,5 +1,6 @@
 import { Link, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { getDefaultRouteForRole } from '../utils/api';
 
 export default function ProtectedRoute({ children, allowedRoles }) {
   const { token, role } = useAuth();
@@ -9,7 +10,7 @@ export default function ProtectedRoute({ children, allowedRoles }) {
   }
 
   if (allowedRoles && !allowedRoles.includes(role)) {
-    const fallbackPath = role === 'doctor' ? '/doctor' : '/book';
+    const fallbackPath = getDefaultRouteForRole(role);
     return (
       <div className="card">
         <div className="alert alert-error">
